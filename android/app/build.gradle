@@ -1,0 +1,40 @@
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+
+def ver = (findProperty('appVersion') ?: '1.0.0').toString()
+def p = ver.tokenize('.').collect { it as int }
+def web = layout.buildDirectory.dir('webassets')
+
+android {
+    namespace 'com.atl.dashboard'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.castlehunt.app'   // never change after the first release
+        minSdk 26
+        targetSdk 35
+        versionCode p[0] * 10000 + p[1] * 100 + p[2]
+        versionName ver
+        resValue 'string', 'app_name', (findProperty('appName') ?: 'Castle Hunt').toString()
+        buildConfigField 'String', 'REPO', "\"${findProperty('repo') ?: 'meetvora1883/castle-hunt'}\""
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'missing.jks')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias System.getenv('KEY_ALIAS')
+            keyPassword System.getenv('KEY_PASSWORD')
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release } }
+    sourceSets { main { assets.srcDir web } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+}
+
+// Images and icons ship inside the APK so they load instantly
+tasks.register('webAssets', Copy) {
+    into web.map { it.dir('web') }
+    from('../../public') { include 'css/**', 'js/**', 'images/**', 'icons/**' }
+    from('../../views') { into 'views' }
+}
+preBuild.dependsOn 'webAssets'

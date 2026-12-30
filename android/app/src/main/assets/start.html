@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#07050f;color:#fff;font-family:sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#ui{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;text-align:center}
+h1{margin:0;font-size:clamp(24px,10vw,52px);letter-spacing:3px;text-shadow:0 0 24px #8b5cf6;overflow-wrap:anywhere}
+input,button{font-size:16px;padding:13px;border-radius:12px;border:1px solid #4c3a80;background:#15102a;color:#fff;width:100%;max-width:320px}
+button{background:#6d45d9}#skip{position:fixed;top:16px;right:16px;width:auto;background:transparent}
+[hidden]{display:none!important}
+</style>
+<canvas></canvas>
+<div id="ui"><h1></h1><p id="msg"></p>
+<input id="url" placeholder="https://your-server.com" inputmode="url" autocapitalize="off" hidden>
+<button id="go" hidden>Connect</button></div>
+<button id="skip">Skip</button>
+<script>
+const $=s=>document.querySelector(s), q=new URLSearchParams(location.search);
+const name=q.get('name')||'Castle Hunt', saved=q.get('saved')==='1';
+const dur=saved?1200:3500, c=$('canvas'), x=c.getContext('2d');
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+c.width=innerWidth; c.height=innerHeight;
+const dots=Array.from({length:70},()=>[Math.random(),Math.random(),Math.random()*2+.5]);
+const letters=Array.from(new Intl.Segmenter().segment(name),s=>s.segment);
+let start, done=false;
+function frame(now){
+  if(done)return; start??=now;
+  const t=Math.min((now-start)/dur,1), W=c.width, H=c.height;
+  x.clearRect(0,0,W,H);
+  x.fillStyle='#c4b5fd';
+  for(const [a,b,r] of dots){x.globalAlpha=Math.min(t*4,1)*.7;x.fillRect(a*W,(b*H-t*60*r+H)%H,r,r);}
+  const beam=Math.max(0,Math.min((t-.22)/.3,1));
+  const g=x.createLinearGradient(0,H,0,H*(1-beam));g.addColorStop(0,'#8b5cf6');g.addColorStop(1,'transparent');
+  x.globalAlpha=.45;x.fillStyle=g;x.fillRect(W*.35,H*(1-beam),W*.3,H*beam);
+  x.globalAlpha=beam;x.fillStyle='#161d38';
+  for(let i=0;i<12;i++){const h=H*(.07+(i*37%11)/90);x.fillRect(i*W/12,H-h*beam,W/13,h);}
+  x.globalAlpha=1;
+  $('h1').textContent=letters.slice(0,Math.ceil(letters.length*Math.max(0,Math.min((t-.5)/.3,1)))).join('');
+  if(t>.85&&saved)$('#ui').style.transform=`scale(${1+(t-.85)*2})`;
+  if(t<1)requestAnimationFrame(frame);else finish();
+}
+function finish(){
+  if(done)return; done=true; $('#skip').hidden=true; $('h1').textContent=name;
+  if(saved)App.open();else{$('#url').hidden=$('#go').hidden=false;}
+}
+$('#skip').onclick=finish;
+$('#go').onclick=()=>{$('#msg').textContent='Connecting...';App.connect($('#url').value);};
+window.fail=m=>$('#msg').textContent=m;
+if(still||q.get('intro')==='0')finish();else requestAnimationFrame(frame);
+</script>
