@@ -14,7 +14,13 @@ const express = require('express');
 const compression = require('compression');
 const cookieParser = require('cookie-parser');
 const session = require('express-session');
-const SQLiteStore = require('connect-sqlite3')(session);
+let SQLiteStore;
+try {
+  require('node:sqlite');
+  SQLiteStore = require('./db/session-store')(session);
+} catch {
+  SQLiteStore = require('connect-sqlite3')(session);
+}
 const { Server } = require('socket.io');
 const { Client, GatewayIntentBits, Collection } = require('discord.js');
 
@@ -184,14 +190,51 @@ app.use(
 app.use(requestId);
 app.use(apiLogger);
 
+// ── Relay mount basePath support (e.g. X-Relay-Mount: /castle_hunt) ──
+app.use((req, res, next) => {
+  const rawMount = (req.headers['x-relay-mount'] || '').trim();
+  const basePath = rawMount && rawMount !== '/' ? '/' + rawMount.replace(/^\/+|\/+$/g, '') : '';
+  req.basePath = basePath;
+  res.locals.basePath = basePath;
+  if (basePath) {
+    const origRedirect = res.redirect.bind(res);
+    res.redirect = function (statusOrUrl, maybeUrl) {
+      const hasStatus = typeof statusOrUrl === 'number';
+      let target = hasStatus ? maybeUrl : statusOrUrl;
+      if (typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && target !== basePath && !target.startsWith(basePath + '/')) {
+        target = basePath + target;
+      }
+      return hasStatus ? origRedirect(statusOrUrl, target) : origRedirect(target);
+    };
+  }
+  next();
+});
+
 // Android app: send page data only, the templates are inside the APK
 app.use((req, res, next) => {
-  if (req.get('X-App-Data') !== '1') return next();
-  res.set('Cache-Control', 'no-store');
-  res.render = (view, locals = {}) => {
-    const { settings, _locals, cache, ...data } = { ...res.locals, ...locals };
-    res.type('json').send(JSON.stringify({ view, brand: brand.serverName, env: { MAX_HERO_IMAGE_SIZE: process.env.MAX_HERO_IMAGE_SIZE }, locals: data }, (k, v) => (typeof v === 'function' ? {} : v)));
-  };
+  if (req.get('X-App-Data') === '1') {
+    res.set('Cache-Control', 'no-store');
+    res.render = (view, locals = {}) => {
+      const { settings, _locals, cache, ...data } = { ...res.locals, ...locals };
+      res.type('json').send(JSON.stringify({ view, brand: brand.serverName, env: { MAX_HERO_IMAGE_SIZE: process.env.MAX_HERO_IMAGE_SIZE }, locals: data }, (k, v) => (typeof v === 'function' ? {} : v)));
+    };
+  } else if (req.basePath) {
+    const origRender = res.render.bind(res);
+    const bp = req.basePath;
+    res.render = (view, locals, cb) => {
+      origRender(view, locals, (err, html) => {
+        if (err) {
+          if (typeof cb === 'function') return cb(err);
+          return next(err);
+        }
+        const rewritten = html.replace(/\b(href|action)="\/(?!\/)/g, (m, attr) => {
+          return `${attr}="${bp}/`;
+        }).replace(new RegExp(`(["'])${bp}${bp}/`, 'g'), `$1${bp}/`);
+        if (typeof cb === 'function') return cb(null, rewritten);
+        res.send(rewritten);
+      });
+    };
+  }
   next();
 });
 

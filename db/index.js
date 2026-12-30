@@ -1,6 +1,12 @@
 const path = require('path');
 const fs = require('fs');
-const Database = require('better-sqlite3');
+let Database;
+try {
+  require('node:sqlite');
+  Database = require('./sqlite-compat');
+} catch {
+  Database = require('better-sqlite3');
+}
 
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'hypercity.sqlite');
 const RESTORE_FLAG = path.join(__dirname, 'RESTORE_PENDING');
